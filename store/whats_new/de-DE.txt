@@ -1,0 +1,1 @@
+Wartungsversion: Die App wird jetzt mit dem aktuellen iOS-SDK gebaut, und die Erklärung, wofür Bortle den Standort nutzt, ist vollständig. An den Funktionen ändert sich nichts.

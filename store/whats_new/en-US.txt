@@ -1,0 +1,1 @@
+Maintenance release: the app is now built with the current iOS SDK, and the explanation of what Bortle uses your location for is complete. No change to features.
