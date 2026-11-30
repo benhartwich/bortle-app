@@ -73,6 +73,7 @@ workflows:
       - name: IPA
         script: |
           flutter build ipa --release --build-number=$BUILD_NUMBER \
+            ${APP_VERSION:+--build-name=$APP_VERSION} \
             --export-options-plist=/Users/builder/export_options.plist \
             --dart-define=BORTLE_FCM_PROJECT_ID="${BORTLE_FCM_PROJECT_ID:-}" \
             --dart-define=BORTLE_FCM_SENDER_ID="${BORTLE_FCM_SENDER_ID:-}" \
