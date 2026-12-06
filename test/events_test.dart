@@ -52,4 +52,8 @@ void main() {
     final days = groupEvents(events, maxLines: 5);
     expect(days.expand((d) => d.groups), hasLength(5));
   });
+
+  test('a night worse than its target\'s earlier ones has a title of its own', () {
+    expect(eventTitle('qc_night_worse', 1), 'Schlechter als frühere Nächte');
+  });
 }
