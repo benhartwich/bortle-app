@@ -404,6 +404,7 @@ class _OverviewState extends State<_Overview> {
               ),
             ),
           ),
+          _LiveStackSection(client: widget.client, active: widget.active),
           const SizedBox(height: 10),
           Wrap(
             spacing: 6,
@@ -472,6 +473,182 @@ class _OverviewState extends State<_Overview> {
     'switch' => tr('Schalter', 'Switch'),
     _ => key,
   };
+}
+
+/// Tonight's live stack per filter: the picture growing with every accepted light, its
+/// sub count and integration. Polled once a minute while the tab is on screen (a light
+/// takes minutes); a picture is fetched again only when its count moved. Nothing shows
+/// while no live stack runs.
+class _LiveStackSection extends StatefulWidget {
+  const _LiveStackSection({required this.client, required this.active});
+
+  final BortleClient client;
+  final bool active;
+
+  @override
+  State<_LiveStackSection> createState() => _LiveStackSectionState();
+}
+
+class _LiveStackSectionState extends State<_LiveStackSection> {
+  LiveStack? _stack;
+  final _pictures = <String, Uint8List>{};
+  final _counts = <String, int>{};
+  Timer? _timer;
+
+  @override
+  void initState() {
+    super.initState();
+    _poll();
+    _schedule();
+  }
+
+  @override
+  void didUpdateWidget(_LiveStackSection old) {
+    super.didUpdateWidget(old);
+    if (old.active != widget.active) {
+      _schedule();
+      if (widget.active) _poll();
+    }
+  }
+
+  void _schedule() {
+    _timer?.cancel();
+    _timer = widget.active ? Timer.periodic(const Duration(seconds: 60), (_) => _poll()) : null;
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    super.dispose();
+  }
+
+  Future<void> _poll() async {
+    final LiveStack stack;
+    try {
+      stack = await widget.client.liveStack();
+    } on BortleError {
+      return; // the overview above already says when the rig cannot be reached
+    }
+    if (!mounted) return;
+    setState(() => _stack = stack);
+    final session = stack.sessionId;
+    if (session == null) return;
+    for (final c in stack.cohorts) {
+      if (!c.hasPreview || _counts[c.filter] == c.count) continue;
+      try {
+        final bytes = await widget.client.liveStackPreview(session, c.filter);
+        if (!mounted) return;
+        setState(() {
+          _pictures[c.filter] = bytes;
+          _counts[c.filter] = c.count;
+        });
+      } on BortleError {
+        // keep the last picture; the next poll asks again
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final cohorts = _stack?.cohorts ?? const <LiveStackCohort>[];
+    if (cohorts.isEmpty) return const SizedBox.shrink();
+    final tones = context.tones;
+    return Padding(
+      padding: const EdgeInsets.only(top: 10),
+      child: Column(
+        key: const Key('live-stack'),
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(tr('Live-Stack', 'Live stack'), style: const TextStyle(fontWeight: FontWeight.w600)),
+          const SizedBox(height: 4),
+          Text(
+            tr(
+              'Wächst mit jedem brauchbaren Light. Eine Vorschau auf den Fortschritt; der Lauf am Morgen stackt frisch aus den Rohframes.',
+              'Grows with every usable light. A look at progress; the run in the morning stacks afresh from the raw frames.',
+            ),
+            style: TextStyle(color: tones.muted, fontSize: 12),
+          ),
+          const SizedBox(height: 8),
+          for (final c in cohorts) ...[
+            _LiveStackTile(cohort: c, picture: _pictures[c.filter]),
+            const SizedBox(height: 8),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+class _LiveStackTile extends StatelessWidget {
+  const _LiveStackTile({required this.cohort, required this.picture});
+
+  final LiveStackCohort cohort;
+  final Uint8List? picture;
+
+  @override
+  Widget build(BuildContext context) {
+    final tones = context.tones;
+    final caption = tr(
+      '${cohort.filter} · ${cohort.count} Subs · ${decimal(cohort.minutes, 0)} min',
+      '${cohort.filter} · ${cohort.count} subs · ${decimal(cohort.minutes, 0)} min',
+    );
+    final image = picture;
+    return InkWell(
+      borderRadius: BorderRadius.circular(Sky.radius),
+      onTap: image == null
+          ? null
+          : () => Navigator.of(context).push(
+              MaterialPageRoute<void>(
+                builder: (_) => _LiveStackFull(caption: caption, picture: image),
+              ),
+            ),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(Sky.radius),
+        child: AspectRatio(
+          aspectRatio: 3 / 2,
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              ColoredBox(color: tones.surface),
+              if (image != null)
+                _RedAware(child: Image.memory(image, fit: BoxFit.cover, gaplessPlayback: true))
+              else
+                Center(
+                  child: Text(tr('Noch kein Bild', 'No picture yet'), style: TextStyle(color: tones.muted)),
+                ),
+              Align(
+                alignment: Alignment.bottomLeft,
+                child: Container(
+                  margin: const EdgeInsets.all(8),
+                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                  decoration: BoxDecoration(color: const Color(0xB3000000), borderRadius: BorderRadius.circular(8)),
+                  child: Text(caption, style: const TextStyle(fontSize: 12, color: Colors.white)),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// The live stack full screen, to pinch into.
+class _LiveStackFull extends StatelessWidget {
+  const _LiveStackFull({required this.caption, required this.picture});
+
+  final String caption;
+  final Uint8List picture;
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(title: Text(caption)),
+    backgroundColor: Colors.black,
+    body: InteractiveViewer(
+      maxScale: 8,
+      child: Center(child: _RedAware(child: Image.memory(picture))),
+    ),
+  );
 }
 
 class _Metric extends StatelessWidget {

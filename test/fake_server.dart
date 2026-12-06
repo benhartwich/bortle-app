@@ -458,6 +458,24 @@ class FakeServer {
               },
           ],
         });
+      case ('GET', '/api/bortle/night/livestack'):
+        livestackPolls++;
+        return json({
+          'session_id': liveStack ? 'n1' : null,
+          'cohorts': [
+            if (liveStack) ...[
+              {
+                'filter': 'L-eXtreme',
+                'count': liveStackCount,
+                'integration_min': liveStackCount * 5.0,
+                'has_preview': true,
+              },
+              {'filter': 'UV-IR', 'count': 0, 'integration_min': 0.0, 'has_preview': false},
+            ],
+          ],
+        });
+      case ('GET', '/api/bortle/night/livestack/preview'):
+        return http.Response.bytes(_png, 200, headers: {'content-type': 'image/png'});
       case ('GET', '/api/bortle/nina/live/frame'):
         return http.Response.bytes(_png, 200, headers: {'content-type': 'image/png'});
       case ('POST', '/api/bortle/nina/control'):
@@ -716,6 +734,11 @@ class FakeServer {
   int tppaPolls = 0;
 
   // --- framing (lib/framing) -------------------------------------------------------
+
+  /// A live stack runs tonight (one filter with a picture, one still without).
+  bool liveStack = false;
+  int liveStackCount = 12;
+  int livestackPolls = 0;
 
   /// The mount reports AtPark in /nina/live.
   bool mountParked = false;

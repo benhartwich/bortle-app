@@ -317,6 +317,7 @@ class _EventLine extends StatelessWidget {
       'frame_accepted' => Icons.check_circle_outline,
       'frame_borderline' => Icons.adjust,
       'frame_rejected' => Icons.cancel_outlined,
+      'qc_night_worse' => Icons.trending_down,
       'frame_captured' || 'frame_ingested' => Icons.photo_camera_outlined,
       'plate_solved' => Icons.my_location,
       'autofocus' => Icons.center_focus_strong_outlined,

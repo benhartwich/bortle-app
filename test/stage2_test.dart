@@ -129,6 +129,63 @@ void main() {
     expect(server.requests.where((r) => r.url.path == '/api/bortle/nina/live').length, before);
   });
 
+  testWidgets('the live stack grows on the phone, a picture per filter', (tester) async {
+    phone(tester);
+    final server = FakeServer()..liveStack = true;
+    await tester.pumpWidget(app(server));
+    await tester.pumpAndSettle();
+    await openTab(tester, 'Teleskop');
+    await tester.pump(const Duration(milliseconds: 100));
+    await tester.pumpAndSettle();
+
+    await tester.scrollUntilVisible(
+      find.byKey(const Key('live-stack')),
+      200,
+      scrollable: find.descendant(of: find.byType(TelescopeScreen), matching: find.byType(Scrollable)).first,
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('L-eXtreme · 12 Subs · 60 min'), findsOneWidget);
+    expect(find.text('Noch kein Bild'), findsOneWidget); // the filter without a picture yet
+    final previews = server.requests.where((r) => r.url.path == '/api/bortle/night/livestack/preview');
+    expect(previews.length, 1);
+    expect(previews.single.url.queryParameters, {'session_id': 'n1', 'filter': 'L-eXtreme'});
+
+    // a minute later, unchanged count: asked again, but the picture is not fetched again
+    await tester.pump(const Duration(seconds: 61));
+    await tester.pumpAndSettle();
+    expect(server.requests.where((r) => r.url.path == '/api/bortle/night/livestack/preview').length, 1);
+    // one more light: the picture follows
+    server.liveStackCount = 13;
+    await tester.pump(const Duration(seconds: 61));
+    await tester.pumpAndSettle();
+    expect(find.text('L-eXtreme · 13 Subs · 65 min'), findsOneWidget);
+    expect(server.requests.where((r) => r.url.path == '/api/bortle/night/livestack/preview').length, 2);
+
+    await tester.tap(find.text('L-eXtreme · 13 Subs · 65 min'));
+    await tester.pumpAndSettle();
+    expect(find.byType(InteractiveViewer), findsOneWidget);
+    Navigator.of(tester.element(find.byType(InteractiveViewer))).pop();
+    await tester.pumpAndSettle();
+
+    // leave the tab: the live stack stops asking too
+    await openTab(tester, 'Heute');
+    final polls = server.livestackPolls;
+    await tester.pump(const Duration(minutes: 3));
+    expect(server.livestackPolls, polls);
+  });
+
+  testWidgets('without a live stack the overview shows none', (tester) async {
+    phone(tester);
+    final server = FakeServer();
+    await tester.pumpWidget(app(server));
+    await tester.pumpAndSettle();
+    await openTab(tester, 'Teleskop');
+    await tester.pump(const Duration(milliseconds: 100));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('live-stack')), findsNothing);
+    expect(server.requests.where((r) => r.url.path == '/api/bortle/night/livestack/preview'), isEmpty);
+  });
+
   testWidgets('by day NINA is not answering, and the tab says so', (tester) async {
     phone(tester);
     final server = FakeServer(ninaUp: false);

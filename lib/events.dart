@@ -93,6 +93,7 @@ String eventTitle(String type, int count) {
     'frame_borderline' =>
       many ? n('Bilder grenzwertig', 'frames borderline') : tr('Bild grenzwertig', 'Frame borderline'),
     'frame_rejected' => many ? n('Bilder verworfen', 'frames rejected') : tr('Bild verworfen', 'Frame rejected'),
+    'qc_night_worse' => tr('Schlechter als frühere Nächte', 'Worse than earlier nights'),
     'plate_solved' => many ? n('Plate-Solves', 'plate solves') : tr('Position gelöst', 'Plate solved'),
     'autofocus' => many ? n('Autofokus-Läufe', 'autofocus runs') : tr('Autofokus', 'Autofocus'),
     'guiding' => tr('Guiding', 'Guiding'),

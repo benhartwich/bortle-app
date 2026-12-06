@@ -357,6 +357,22 @@ class BortleClient {
     return response.bodyBytes;
   }
 
+  /// Tonight's live stack per filter (the operator's, like the rest of the rig).
+  Future<LiveStack> liveStack() async => LiveStack.fromJson(await _send('GET', '/api/bortle/night/livestack') as Map);
+
+  /// One filter's live-stack picture as it stands now. Not cached: it grows with every
+  /// accepted light.
+  Future<Uint8List> liveStackPreview(String sessionId, String filter) async {
+    final response = await _http
+        .get(
+          _uri('/api/bortle/night/livestack/preview', {'session_id': sessionId, 'filter': filter}),
+          headers: authHeaders,
+        )
+        .timeout(const Duration(seconds: 30));
+    if (response.statusCode != 200) throw BortleError(response.statusCode, 'HTTP ${response.statusCode}');
+    return response.bodyBytes;
+  }
+
   /// One of NINA's own operations (docs/CONCEPT.md, "Control and safety"). The app
   /// asks before calling this; a refusal comes back as the server's words.
   Future<Map> control(String action, [Map<String, Object?> params = const {}]) async =>

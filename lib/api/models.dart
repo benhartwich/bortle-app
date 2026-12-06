@@ -842,3 +842,33 @@ class SearchHit {
   final double? raDeg;
   final double? decDeg;
 }
+
+/// One filter's running live stack tonight (the cockpit's /night/livestack): a growing,
+/// aligned average of the accepted lights, a look at progress, never the final stack.
+class LiveStackCohort {
+  const LiveStackCohort({required this.filter, required this.count, required this.minutes, required this.hasPreview});
+
+  factory LiveStackCohort.fromJson(Map j) => LiveStackCohort(
+    filter: '${j['filter'] ?? ''}',
+    count: (j['count'] as num?)?.toInt() ?? 0,
+    minutes: _dbl(j['integration_min']) ?? 0,
+    hasPreview: j['has_preview'] == true,
+  );
+
+  final String filter;
+  final int count;
+  final double minutes;
+  final bool hasPreview;
+}
+
+class LiveStack {
+  const LiveStack({this.sessionId, this.cohorts = const []});
+
+  factory LiveStack.fromJson(Map j) => LiveStack(
+    sessionId: _str(j['session_id']),
+    cohorts: [for (final c in (j['cohorts'] as List? ?? const [])) LiveStackCohort.fromJson(c as Map)],
+  );
+
+  final String? sessionId;
+  final List<LiveStackCohort> cohorts;
+}
