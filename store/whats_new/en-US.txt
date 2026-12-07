@@ -1,1 +1,1 @@
-Maintenance release: the app is now built with the current iOS SDK, and the explanation of what Bortle uses your location for is complete. No change to features.
+Live stack: during the night the Telescope overview shows your target's image stacked so far, with the number of subs and total exposure. Also new: a notice when a night runs clearly worse than earlier nights of the same target (star sharpness, star count, signal-to-noise).

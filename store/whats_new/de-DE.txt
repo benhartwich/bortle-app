@@ -1,1 +1,1 @@
-Wartungsversion: Die App wird jetzt mit dem aktuellen iOS-SDK gebaut, und die Erklärung, wofür Bortle den Standort nutzt, ist vollständig. An den Funktionen ändert sich nichts.
+Live-Stack: In der Teleskop-Übersicht siehst du während der Nacht das bisher gestackte Bild deines Ziels, mit Anzahl der Subs und Gesamtbelichtung. Neu ist außerdem eine Meldung, wenn eine Nacht deutlich schlechter läuft als die früheren Nächte desselben Ziels (Sternschärfe, Sternanzahl, Signal-Rausch-Verhältnis).
