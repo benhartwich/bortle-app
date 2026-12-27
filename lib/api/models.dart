@@ -154,6 +154,8 @@ class DevelopRun {
     this.eta,
     this.startedAt,
     this.worker,
+    this.title,
+    this.preview,
   });
 
   factory DevelopRun.fromJson(Map j) => DevelopRun(
@@ -166,11 +168,13 @@ class DevelopRun {
     eta: j['eta_s'] is num ? Duration(seconds: (j['eta_s'] as num).round()) : null,
     startedAt: _date(j['started_at']),
     worker: _str(j['worker']),
+    title: _str(j['title']),
+    preview: _str(j['preview']),
   );
 
   final String name;
 
-  /// running | done | failed | stale | unknown
+  /// running | done | gated | failed | stale | unknown
   final String status;
   final String? recipe;
   final int stepsDone;
@@ -179,6 +183,10 @@ class DevelopRun {
   final Duration? eta;
   final DateTime? startedAt;
   final String? worker;
+  final String? title;
+
+  /// The finished picture, small; older servers do not send it.
+  final String? preview;
 
   bool get running => status == 'running';
 
@@ -246,6 +254,8 @@ class RunDetail {
     this.finalPreviews = const {},
     this.currentOp,
     this.worker,
+    this.experiment = false,
+    this.hasMaster = true,
   });
 
   factory RunDetail.fromJson(Map j) => RunDetail(
@@ -258,6 +268,8 @@ class RunDetail {
     finalPreviews: {for (final e in ((j['final_previews'] as Map?) ?? const {}).entries) '${e.key}': '${e.value}'},
     currentOp: _str(j['current_op']),
     worker: _str(j['worker']),
+    experiment: j['experiment'] == true,
+    hasMaster: j['has_master'] != false,
   );
 
   final String name;
@@ -269,6 +281,14 @@ class RunDetail {
   final Map<String, String> finalPreviews;
   final String? currentOp;
   final String? worker;
+
+  /// A comparison run: kept out of the gallery until someone chooses it.
+  final bool experiment;
+
+  /// Whether the server still has the stacked picture it was developed from.
+  final bool hasMaster;
+
+  bool get finished => status == 'done' || status == 'gated' || (status == 'failed' && preview != null);
 
   String get displayTitle => title ?? name;
 

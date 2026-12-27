@@ -42,22 +42,24 @@ class _ServerImageState extends State<ServerImage> {
             child: snap.hasError ? Center(child: Icon(Icons.image_not_supported_outlined, color: tones.muted)) : null,
           );
         }
-        final image = Image.memory(bytes, fit: widget.fit, gaplessPlayback: true);
-        // In red light a full-colour picture would undo the whole mode.
-        if (!tones.red) return image;
-        return ColorFiltered(
-          colorFilter: const ColorFilter.matrix([
-            .3, .4, .1, 0, 0, //
-            0, 0, 0, 0, 0,
-            0, 0, 0, 0, 0,
-            0, 0, 0, 1, 0,
-          ]),
-          child: image,
-        );
+        return inRedLight(context, Image.memory(bytes, fit: widget.fit, gaplessPlayback: true));
       },
     );
   }
 }
+
+/// In red light a full-colour picture would undo the whole mode.
+Widget inRedLight(BuildContext context, Widget image) => !context.tones.red
+    ? image
+    : ColorFiltered(
+        colorFilter: const ColorFilter.matrix([
+          .3, .4, .1, 0, 0, //
+          0, 0, 0, 0, 0,
+          0, 0, 0, 0, 0,
+          0, 0, 0, 1, 0,
+        ]),
+        child: image,
+      );
 
 class SectionTitle extends StatelessWidget {
   const SectionTitle(this.text, {this.trailing, super.key});

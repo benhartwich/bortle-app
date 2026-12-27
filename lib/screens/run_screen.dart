@@ -2,6 +2,7 @@
 // the picture and every step it took.
 
 import 'dart:async';
+import 'dart:typed_data';
 
 import 'package:material_ui/material_ui.dart';
 
@@ -14,6 +15,7 @@ import '../layout.dart';
 import '../params.dart';
 import '../widgets.dart';
 import 'gallery_screen.dart' show runStateLabel;
+import 'picture_screen.dart';
 import 'redevelop_screen.dart';
 
 class RunScreen extends StatefulWidget {
@@ -45,6 +47,19 @@ class _RunScreenState extends State<RunScreen> {
   void dispose() {
     _poll?.cancel();
     super.dispose();
+  }
+
+  /// The full picture, fetched once for looking, sending and saving.
+  Future<Uint8List>? _full;
+
+  Future<Uint8List> _picture(RunDetail run) async {
+    final asked = _full ??= widget.client.fullPicture(run);
+    try {
+      return await asked;
+    } on Object {
+      _full = null; // the next tap asks again
+      rethrow;
+    }
   }
 
   void _reload() => setState(() {
@@ -96,18 +111,31 @@ class _RunScreenState extends State<RunScreen> {
                   ],
                   if (r.preview != null) ...[
                     const SizedBox(height: 14),
-                    ClipRRect(
-                      borderRadius: BorderRadius.circular(Sky.radius),
-                      child: AspectRatio(
-                        aspectRatio: 4 / 3,
-                        child: InteractiveViewer(
-                          maxScale: 6,
-                          child: ServerImage(client: widget.client, path: r.preview!, fit: BoxFit.contain),
+                    Semantics(
+                      button: true,
+                      label: tr('Bild groß ansehen', 'View the picture large'),
+                      child: ClipRRect(
+                        borderRadius: BorderRadius.circular(Sky.radius),
+                        child: AspectRatio(
+                          aspectRatio: 4 / 3,
+                          child: InkWell(
+                            key: const Key('open-picture'),
+                            onTap: () => Navigator.of(context, rootNavigator: true).push(
+                              MaterialPageRoute<void>(
+                                fullscreenDialog: true,
+                                builder: (_) => PictureScreen(client: widget.client, run: r, load: () => _picture(r)),
+                              ),
+                            ),
+                            child: ServerImage(client: widget.client, path: r.preview!, fit: BoxFit.contain),
+                          ),
                         ),
                       ),
                     ),
+                    if (r.finished) ...[const SizedBox(height: 10), PictureActions(run: r, load: () => _picture(r))],
                   ],
-                  if (r.status == 'done' && r.steps.isNotEmpty) ...[
+                  if (r.finished && r.preview != null && r.experiment)
+                    _ToGallery(client: widget.client, run: r, onDone: _reload),
+                  if ((r.status == 'done' || r.status == 'gated') && r.steps.isNotEmpty && r.hasMaster) ...[
                     const SizedBox(height: 12),
                     OutlinedButton.icon(
                       key: const Key('develop-again'),
@@ -146,6 +174,72 @@ class _RunScreenState extends State<RunScreen> {
       ),
     );
   }
+}
+
+/// A comparison run is finished and still not among the images, on purpose. Say so where
+/// one looks for it, with the way to change it.
+class _ToGallery extends StatefulWidget {
+  const _ToGallery({required this.client, required this.run, required this.onDone});
+
+  final BortleClient client;
+  final RunDetail run;
+  final VoidCallback onDone;
+
+  @override
+  State<_ToGallery> createState() => _ToGalleryState();
+}
+
+class _ToGalleryState extends State<_ToGallery> {
+  bool _busy = false;
+
+  Future<void> _choose() async {
+    final messenger = ScaffoldMessenger.of(context);
+    setState(() => _busy = true);
+    try {
+      await widget.client.promote(widget.run.name);
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text(
+            tr(
+              'Steht jetzt in der Galerie. Das bisherige Bild bleibt unter Läufe.',
+              'Now in the gallery. The previous picture stays under Runs.',
+            ),
+          ),
+        ),
+      );
+      widget.onDone();
+    } on Exception catch (e) {
+      messenger.showSnackBar(
+        SnackBar(content: Text(e is BortleError ? '$e' : tr('Das hat nicht geklappt.', 'That did not work.'))),
+      );
+    }
+    if (mounted) setState(() => _busy = false);
+  }
+
+  @override
+  Widget build(BuildContext context) => Card(
+    margin: const EdgeInsets.only(top: 14),
+    child: Padding(
+      padding: const EdgeInsets.all(14),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            tr(
+              'Dies ist ein Vergleichslauf. In der Galerie steht weiter das bisherige Bild dieses Objekts.',
+              'This is a comparison run. The gallery still shows the previous picture of this object.',
+            ),
+          ),
+          const SizedBox(height: 10),
+          FilledButton(
+            key: const Key('to-gallery'),
+            onPressed: _busy ? null : () => unawaited(_choose()),
+            child: Text(tr('In die Galerie übernehmen', 'Put into the gallery')),
+          ),
+        ],
+      ),
+    ),
+  );
 }
 
 String _stepState(String status) => switch (status) {

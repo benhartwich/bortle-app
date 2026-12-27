@@ -544,7 +544,7 @@ MockClient _showcase(List<Map<String, dynamic>> pictures, String dir, {bool tabl
         },
         // M101 is the one computing; it is not in the list twice
         for (final p in pictures)
-          if (_title(p) != m101) {'name': _title(p), 'recipe': p['recipe'], 'status': 'done'},
+          if (_title(p) != m101) {'name': _title(p), 'recipe': p['recipe'], 'status': 'done', 'preview': p['file']},
       ]),
       // a finished picture opened from the gallery: the steps its recipe ran
       _
