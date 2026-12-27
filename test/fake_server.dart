@@ -179,6 +179,14 @@ class FakeServer {
   Map<String, Object?>? sentPlan;
   final requests = <http.Request>[];
   bool approved = false;
+
+  /// The run M33_galaxy is a comparison run until it is put into the gallery.
+  bool experiment = false;
+  bool promoted = false;
+
+  /// What the full-size JPEG answers with; null: a server that has none.
+  List<int>? fullPicture;
+  int fullAsked = 0;
   bool cancelled = false;
   bool signedOut = false;
   final revoked = <String>[];
@@ -301,7 +309,13 @@ class FakeServer {
       case ('GET', '/api/bortle/recipes/docs'):
         return json(_docs);
       case ('GET', '/api/bortle/develop/runs/M33_galaxy'):
-        return json(_m33);
+        return json({..._m33, 'experiment': experiment && !promoted});
+      case ('POST', '/api/bortle/develop/runs/M33_galaxy/promote'):
+        promoted = true;
+        return json({'ok': true, 'run': 'M33_galaxy'});
+      case ('GET', '/api/bortle/downloads/develop/M33_galaxy/final.jpg'):
+        fullAsked++;
+        return fullPicture == null ? json({'detail': 'no picture'}, 404) : http.Response.bytes(fullPicture!, 200);
       case ('POST', '/api/bortle/develop/runs/M33_galaxy/redevelop'):
         redevelopBody = (jsonDecode(request.body) as Map).cast<String, Object?>();
         return json({'queued': true, 'run': 'M33_galaxy~2'});
@@ -327,6 +341,8 @@ class FakeServer {
           },
           {
             'name': 'M33_galaxy',
+            'title': 'M 33 (Triangulum Galaxy)',
+            'preview': 'develop/M33/previews/final_full.jpg',
             'recipe': 'galaxy',
             'status': 'done',
             'steps_done': 9,
@@ -654,7 +670,7 @@ class FakeServer {
         'previews': [],
       },
     ],
-    'final_previews': {},
+    'final_previews': {'full': 'develop/M33/previews/final_full.jpg'},
   };
 
   static final _pipeline = {

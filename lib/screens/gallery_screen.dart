@@ -182,7 +182,19 @@ class _GalleryScreenState extends State<GalleryScreen> {
           final r = list[i];
           return ListTile(
             selected: r.name == _chosen && context.twoPane,
-            title: Text(r.name, maxLines: 1, overflow: TextOverflow.ellipsis),
+            leading: SizedBox.square(
+              dimension: 56,
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(8),
+                child: r.preview == null
+                    ? ColoredBox(
+                        color: tones.surface,
+                        child: Icon(Icons.image_outlined, color: tones.muted),
+                      )
+                    : ServerImage(client: widget.client, path: r.preview!),
+              ),
+            ),
+            title: Text(r.title ?? r.name, maxLines: 1, overflow: TextOverflow.ellipsis),
             subtitle: r.running
                 ? Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -198,13 +210,14 @@ class _GalleryScreenState extends State<GalleryScreen> {
                       ),
                     ],
                   )
-                : Text(r.recipe ?? ''),
+                : Text(r.title == null ? r.recipe ?? '' : r.name, maxLines: 1, overflow: TextOverflow.ellipsis),
             trailing: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
                 StateDot(switch (r.status) {
                   'running' => Theme.of(context).colorScheme.primary,
                   'done' => tones.good,
+                  'gated' => tones.warn,
                   'failed' => tones.danger,
                   _ => tones.muted,
                 }),
@@ -224,6 +237,7 @@ class _GalleryScreenState extends State<GalleryScreen> {
 String runStateLabel(String status) => switch (status) {
   'running' => tr('rechnet', 'computing'),
   'done' => tr('fertig', 'done'),
+  'gated' => tr('mit Hinweis', 'with a note'),
   'failed' => tr('fehlgeschlagen', 'failed'),
   'waiting' => tr('wartet', 'waiting'),
   'stale' => tr('hängt', 'stalled'),

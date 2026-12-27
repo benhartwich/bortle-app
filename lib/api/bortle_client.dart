@@ -264,6 +264,23 @@ class BortleClient {
   Future<RunDetail> run(String name) async =>
       RunDetail.fromJson(await _send('GET', '/api/bortle/develop/runs/${Uri.encodeComponent(name)}') as Map);
 
+  /// Makes a comparison run the picture of its object in the gallery.
+  Future<void> promote(String name) async =>
+      _send('POST', '/api/bortle/develop/runs/${Uri.encodeComponent(name)}/promote');
+
+  /// The finished picture with every pixel, as a JPEG (about 10 MB). A run that was
+  /// only followed from another computer, or an older server, has just the preview:
+  /// then that. Not kept here, unlike the previews.
+  Future<Uint8List> fullPicture(RunDetail run) async {
+    final response = await _http
+        .get(_uri('/api/bortle/downloads/develop/${Uri.encodeComponent(run.name)}/final.jpg'), headers: authHeaders)
+        .timeout(const Duration(minutes: 3));
+    if (response.statusCode == 200) return response.bodyBytes;
+    final preview = run.preview;
+    if (response.statusCode == 404 && preview != null) return dataBytes(preview);
+    throw BortleError(response.statusCode, 'HTTP ${response.statusCode}');
+  }
+
   Future<List<GalleryEntry>> gallery() async {
     final j = await _send('GET', '/api/bortle/gallery') as List;
     return [for (final g in j) GalleryEntry.fromJson(g as Map)];

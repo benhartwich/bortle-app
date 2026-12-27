@@ -6,6 +6,8 @@
     <!-- The tools without an account work out twilight, the moon and altitudes for where
          the phone is; a town's precision is plenty, so only the coarse location. -->
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION"/>
+    <!-- "Speichern" puts a picture into the photos; Android 10 and later need no permission for that. -->
+    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="28"/>
     <application
         android:label="Bortle"
         android:usesCleartextTraffic="true"
