@@ -1,9 +1,16 @@
+import 'dart:io';
+
 import 'package:bortle_app/api/bortle_client.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'fake_server.dart';
 
 void main() {
+  test('the version a report names is the one that is built', () {
+    final built = RegExp(r'^version: ([\d.]+)', multiLine: true).firstMatch(File('pubspec.yaml').readAsStringSync());
+    expect(appVersion, built![1]);
+  });
+
   test('an address becomes a base URL', () {
     expect(normalizeServerUrl(' bortle.example.org/ '), 'https://bortle.example.org');
     expect(normalizeServerUrl('http://192.168.1.20:3100'), 'http://192.168.1.20:3100');

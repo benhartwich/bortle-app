@@ -10,6 +10,7 @@ import '../l10n.dart';
 import '../layout.dart';
 import '../tools/tools_screen.dart';
 import '../widgets.dart';
+import 'report_screen.dart';
 
 class MoreScreen extends StatefulWidget {
   const MoreScreen({
@@ -190,6 +191,17 @@ class _MoreScreenState extends State<MoreScreen> {
               ),
               trailing: const Icon(Icons.chevron_right),
               onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => ToolsScreen())),
+            ),
+            ListTile(
+              key: const Key('report'),
+              contentPadding: EdgeInsets.zero,
+              leading: const Icon(Icons.flag_outlined),
+              title: Text(tr('Fehler melden', 'Report a problem')),
+              subtitle: Text(tr('Oder eine Idee vorschlagen', 'Or suggest an idea')),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () =>
+                  Navigator.of(context)
+                      .push(MaterialPageRoute<void>(builder: (_) => ReportScreen(client: widget.client))),
             ),
             const SizedBox(height: 24),
             OutlinedButton.icon(

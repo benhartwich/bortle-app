@@ -20,6 +20,9 @@ part 'rig_calls.dart';
 
 const defaultServerUrl = 'https://bortle.eu';
 
+/// As in pubspec.yaml (test/client_test.dart holds them together).
+const appVersion = '0.7.5';
+
 /// The lowest /api/app/info `api` level this app can work with.
 const minApiLevel = 1;
 
@@ -263,6 +266,18 @@ class BortleClient {
 
   Future<RunDetail> run(String name) async =>
       RunDetail.fromJson(await _send('GET', '/api/bortle/develop/runs/${Uri.encodeComponent(name)}') as Map);
+
+  /// A problem or an idea, into the operator's inbox.
+  Future<void> report(String message, {bool idea = false, String? run}) async => _send(
+    'POST',
+    '/api/bortle/feedback/report',
+    body: {
+      'kind': idea ? 'feature' : 'bug',
+      'message': message,
+      'route': run == null ? '/app' : '/runs/$run',
+      'app_version': 'App $appVersion',
+    },
+  );
 
   /// Makes a comparison run the picture of its object in the gallery.
   Future<void> promote(String name) async =>
