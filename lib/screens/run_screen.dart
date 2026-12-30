@@ -17,6 +17,9 @@ import '../widgets.dart';
 import 'gallery_screen.dart' show runStateLabel;
 import 'picture_screen.dart';
 import 'redevelop_screen.dart';
+import 'report_screen.dart';
+import 'simple_dials.dart';
+import 'step_strip.dart';
 
 class RunScreen extends StatefulWidget {
   const RunScreen({required this.client, required this.name, super.key});
@@ -49,6 +52,9 @@ class _RunScreenState extends State<RunScreen> {
     super.dispose();
   }
 
+  /// The step whose picture is on show, or null for the finished one.
+  String? _stage;
+
   /// The full picture, fetched once for looking, sending and saving.
   Future<Uint8List>? _full;
 
@@ -70,7 +76,21 @@ class _RunScreenState extends State<RunScreen> {
   Widget build(BuildContext context) {
     final tones = context.tones;
     return Scaffold(
-      appBar: AppBar(title: Text(tr('Lauf', 'Run'))),
+      appBar: AppBar(
+        title: Text(tr('Lauf', 'Run')),
+        actions: [
+          IconButton(
+            key: const Key('report'),
+            tooltip: tr('Fehler melden', 'Report a problem'),
+            icon: const Icon(Icons.flag_outlined),
+            onPressed: () => Navigator.of(context).push(
+              MaterialPageRoute<void>(
+                builder: (_) => ReportScreen(client: widget.client, run: widget.name),
+              ),
+            ),
+          ),
+        ],
+      ),
       body: FutureBuilder<RunDetail>(
         future: _run,
         builder: (context, snap) {
@@ -84,6 +104,8 @@ class _RunScreenState extends State<RunScreen> {
           // failed_rollback. Everything but pending is behind the run.
           final done = r.steps.where((s) => s.status != 'pending').length;
           final running = r.status == 'running';
+          final stages = r.finished ? stagesOf(r.steps) : const <Stage>[];
+          final stage = stages.where((s) => s.op == _stage).firstOrNull;
           return RefreshIndicator(
             onRefresh: () async => _reload(),
             child: Readable(
@@ -126,16 +148,40 @@ class _RunScreenState extends State<RunScreen> {
                                 builder: (_) => PictureScreen(client: widget.client, run: r, load: () => _picture(r)),
                               ),
                             ),
-                            child: ServerImage(client: widget.client, path: r.preview!, fit: BoxFit.contain),
+                            child: ServerImage(
+                              key: ValueKey(stage?.path ?? r.preview),
+                              client: widget.client,
+                              path: stage?.path ?? r.preview!,
+                              fit: BoxFit.contain,
+                            ),
                           ),
                         ),
                       ),
                     ),
+                    if (stages.length > 1) ...[
+                      const SizedBox(height: 10),
+                      StepStrip(
+                        client: widget.client,
+                        stages: stages,
+                        finished: r.preview!,
+                        shown: _stage,
+                        onShow: (op) => setState(() => _stage = op),
+                      ),
+                    ],
                     if (r.finished) ...[const SizedBox(height: 10), PictureActions(run: r, load: () => _picture(r))],
                   ],
                   if (r.finished && r.preview != null && r.experiment)
                     _ToGallery(client: widget.client, run: r, onDone: _reload),
                   if ((r.status == 'done' || r.status == 'gated') && r.steps.isNotEmpty && r.hasMaster) ...[
+                    SimpleDials(
+                      client: widget.client,
+                      run: r,
+                      onQueued: (name) => Navigator.of(context).pushReplacement(
+                        MaterialPageRoute<void>(
+                          builder: (_) => RunScreen(client: widget.client, name: name),
+                        ),
+                      ),
+                    ),
                     const SizedBox(height: 12),
                     OutlinedButton.icon(
                       key: const Key('develop-again'),
@@ -145,7 +191,7 @@ class _RunScreenState extends State<RunScreen> {
                           builder: (_) => RedevelopScreen(client: widget.client, run: r),
                         ),
                       ),
-                      label: Text(tr('Mit eigenen Werten neu entwickeln', 'Develop again with your own values')),
+                      label: Text(tr('Alle Regler', 'All dials')),
                     ),
                   ],
                   SectionTitle(tr('Schritte', 'Steps')),

@@ -184,6 +184,10 @@ class FakeServer {
   bool experiment = false;
   bool promoted = false;
 
+  /// The last problem or idea sent in.
+  Map<String, Object?>? reported;
+  bool reportFails = false;
+
   /// What the full-size JPEG answers with; null: a server that has none.
   List<int>? fullPicture;
   int fullAsked = 0;
@@ -316,6 +320,10 @@ class FakeServer {
       case ('GET', '/api/bortle/downloads/develop/M33_galaxy/final.jpg'):
         fullAsked++;
         return fullPicture == null ? json({'detail': 'no picture'}, 404) : http.Response.bytes(fullPicture!, 200);
+      case ('POST', '/api/bortle/feedback/report'):
+        if (reportFails) return json({'detail': 'down'}, 502);
+        reported = (jsonDecode(request.body) as Map).cast<String, Object?>();
+        return json({'ok': true, 'id': 'x'});
       case ('POST', '/api/bortle/develop/runs/M33_galaxy/redevelop'):
         redevelopBody = (jsonDecode(request.body) as Map).cast<String, Object?>();
         return json({'queued': true, 'run': 'M33_galaxy~2'});
