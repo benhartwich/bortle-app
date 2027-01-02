@@ -83,6 +83,9 @@ class Catalog {
 
   static String _key(String s) => s.toLowerCase().replaceAll(RegExp(r'[\s\-_.]'), '');
 
+  /// The object with exactly this identifier (M42, NGC7000); null when it is not in here.
+  SkyObject? byId(String id) => objects.where((o) => o.ids.contains(id)).firstOrNull;
+
   /// Objects whose name or identifier contains [query] ("m31", "andromeda", "ngc 7000"),
   /// exact identifiers first.
   List<SkyObject> search(String query, {int limit = 30}) {

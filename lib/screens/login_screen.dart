@@ -9,6 +9,7 @@ import '../api/models.dart';
 import '../design.dart';
 import '../l10n.dart';
 import '../layout.dart';
+import '../tools/open_sky.dart';
 import '../tools/tools_screen.dart';
 
 typedef ClientFactory = BortleClient Function(String baseUrl, String? token);
@@ -240,10 +241,17 @@ class _LoginScreenState extends State<LoginScreen> {
                 const SizedBox(height: 8),
                 Text(
                   tr(
-                    'Ohne Konto: Dämmerung und Mond, wie hoch ein Objekt heute steigt, der Optik-Rechner und das Wetter für die Nacht.',
-                    'Without an account: twilight and the moon, how high an object climbs tonight, the optics calculator and the night’s weather.',
+                    'Ohne Konto: die Sternkarte mit Mond und Planeten, Dämmerung, wie hoch ein Objekt heute steigt, der Optik-Rechner und das Wetter für die Nacht.',
+                    'Without an account: the sky map with the moon and planets, twilight, how high an object climbs tonight, the optics calculator and the night’s weather.',
                   ),
                   style: TextStyle(color: tones.muted, fontSize: 13),
+                ),
+                const SizedBox(height: 8),
+                OutlinedButton.icon(
+                  key: const Key('sky'),
+                  icon: const Icon(Icons.travel_explore),
+                  onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => OpenSkyScreen())),
+                  label: Text(tr('Was steht heute am Himmel?', 'What is in the sky tonight?')),
                 ),
                 const SizedBox(height: 8),
                 OutlinedButton.icon(

@@ -179,7 +179,7 @@ tab while it is visible.
 
 ## Tools without an account
 
-From the login screen (and under More once signed in): twilight and the moon,
+From the login screen (and under More once signed in): the sky map, twilight and the moon,
 how high an object climbs tonight, the optics' arithmetic and the night's
 weather – what a hobby astronomer reaches for without a Bortle of their own.
 
@@ -187,6 +187,15 @@ weather – what a hobby astronomer reaches for without a Bortle of their own.
   low-precision series, checked against Skyfield/DE421 in `test/astro_test.dart`
   (twilight within two minutes, moonrise within four, altitudes to 0.1°). For
   deciding whether a night is worth it, never for pointing.
+- **Sky map** (`lib/tools/open_sky.dart` opens `lib/sky/sky_map_screen.dart` without a
+  client): the same map as with an account, minus the mount and the server's search. The
+  moon and the five naked-eye planets are computed on the phone (`lib/sky/sky_bodies.dart`,
+  checked against Skyfield to 0.1°, the moon to 0.2°). "Heute gut zu sehen"
+  (`lib/sky/tonight.dart`) lists them with a fixed set of showpieces by what it takes to see
+  each: the eye, binoculars, a telescope.
+- **Links** (`lib/links.dart`): `bortle://sky/m42` opens the map at an object, at the time it
+  stands best this evening when it is down or the sky is light. A link only looks a name up;
+  without the app installed it leads nowhere, so a public page needs a web address in front.
 - **Objects** (`assets/catalog.json`, `lib/catalog.dart`): Bortle's curated
   targets plus every Messier object and bright NGC/IC objects from OpenNGC
   (CC BY-SA 4.0, `assets/CATALOG.md`), ranked by tonight's moonless hours
