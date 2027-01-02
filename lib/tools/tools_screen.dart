@@ -11,6 +11,7 @@ import '../design.dart';
 import '../l10n.dart';
 import '../optics.dart';
 import '../widgets.dart';
+import 'open_sky.dart';
 import 'site_picker.dart';
 import 'tools_store.dart';
 import 'weather.dart';
@@ -107,6 +108,23 @@ class _ToolsScreenState extends State<ToolsScreen> {
       child: Scaffold(
         appBar: AppBar(
           title: Text(tr('Werkzeuge für die Nacht', 'Tools for the night')),
+          actions: [
+            IconButton(
+              key: const Key('tools-sky'),
+              tooltip: tr('Sternkarte', 'Sky map'),
+              icon: const Icon(Icons.travel_explore),
+              onPressed: () async {
+                await Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (_) => OpenSkyScreen(store: widget.store, locate: widget.locate, objects: widget.catalog),
+                  ),
+                );
+                // the map asks for the site too: take over what was given there
+                final site = await widget.store.site();
+                if (mounted && site != null) setState(() => _site = site);
+              },
+            ),
+          ],
           bottom: TabBar(
             isScrollable: true,
             tabAlignment: TabAlignment.start,
@@ -206,13 +224,6 @@ String _t(DateTime? t) => t == null ? '–' : clock(t);
 
 String _hours(Duration d) => '${decimal(d.inMinutes / 60, 1)} h';
 
-/// The evening a night belongs to: before noon it is still last night.
-DateTime _evening(DateTime now) {
-  final local = now.toLocal();
-  final day = local.hour < 12 ? local.subtract(const Duration(days: 1)) : local;
-  return DateTime(day.year, day.month, day.day);
-}
-
 class _TonightTab extends StatefulWidget {
   const _TonightTab(this.site, this.now);
 
@@ -229,7 +240,7 @@ class _TonightTabState extends State<_TonightTab> {
   @override
   Widget build(BuildContext context) {
     final tones = context.tones;
-    final day = _evening(widget.now ?? DateTime.now()).add(Duration(days: _offset));
+    final day = eveningOf(widget.now ?? DateTime.now()).add(Duration(days: _offset));
     final night = Night.at(day, widget.site.lat, widget.site.lon);
     final mid = night.samples[night.samples.length ~/ 2].time;
     final illum = moonIllumination(mid);
@@ -381,7 +392,7 @@ class _ObjectsTab extends StatefulWidget {
 
 class _ObjectsTabState extends State<_ObjectsTab> {
   String _query = '';
-  late final Night _night = Night.at(_evening(widget.now ?? DateTime.now()), widget.site.lat, widget.site.lon);
+  late final Night _night = Night.at(eveningOf(widget.now ?? DateTime.now()), widget.site.lat, widget.site.lon);
   List<(SkyObject, ObjectNight)>? _ranked;
 
   void _rank(Catalog c) {
@@ -823,7 +834,7 @@ class _WeatherTabState extends State<_WeatherTab> {
         final f = snap.data;
         if (f == null) return const Center(child: CircularProgressIndicator());
         final now = widget.now ?? DateTime.now();
-        final night = Night.at(_evening(now), widget.site.lat, widget.site.lon);
+        final night = Night.at(eveningOf(now), widget.site.lat, widget.site.lon);
         final (start, end) = night.astronomical;
         final dark = f.hours
             .where((h) => start != null && end != null && !h.time.isBefore(start) && h.time.isBefore(end))

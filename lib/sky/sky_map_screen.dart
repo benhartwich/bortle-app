@@ -1,44 +1,54 @@
-// "Sternkarte": the sky over the account's site, now or up to twelve hours either way,
-// with tonight's recommended targets, the catalogue search, where the mount points and
-// – optionally – the part of the sky the phone is held against.
+// "Sternkarte": the sky over the observer's site, up to twelve hours back and a day ahead,
+// with the moon and the planets, what is good to see this evening, the search and
+// – optionally – the part of the sky the phone is held against. With an account also
+// tonight's recommended targets and where the mount points.
 //
 // Everything is computed on the phone (lib/sky/sky_math.dart on top of lib/astro.dart);
 // the server is asked for the site and the targets (plan/recommend), for names
-// (plan/search, plan/resolve) and, for the operator, for the mount (nina/live).
+// (plan/search, plan/resolve) and, for the operator, for the mount (nina/live). Without an
+// account (no client) nothing is asked: the site is given, names come from the bundled
+// catalogue (lib/tools/open_sky.dart opens it that way).
 
 import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 
 import '../api/bortle_client.dart';
-import '../api/models.dart';
+import '../api/models.dart' hide SkyObject;
+import '../astro.dart';
+import '../catalog.dart';
 import '../design.dart';
 import '../l10n.dart';
 import '../rig/rig_models.dart';
 import 'phone_aim.dart';
+import 'sky_bodies.dart';
 import 'sky_catalog.dart';
 import 'sky_math.dart';
 import 'sky_painter.dart';
+import 'tonight.dart';
 
 /// What "Einrahmen" hands on: the name and its J2000 position.
 typedef FrameObject = void Function(String name, double raDeg, double decDeg);
 
 class SkyMapScreen extends StatefulWidget {
   const SkyMapScreen({
-    required this.client,
+    this.client,
     this.highlightTarget,
     this.onFrame,
     this.site,
+    this.objects,
     this.catalog,
+    this.actions,
     this.aimSource,
     this.clock,
     super.key,
   });
 
-  final BortleClient client;
+  /// The account's server; null without an account, then [site] has to be given.
+  final BortleClient? client;
 
-  /// A target to centre and select once the map is up: one of tonight's, or any name
-  /// the server can resolve.
+  /// A target to centre and select once the map is up: one of tonight's, the moon or a
+  /// planet, or any name the server or the bundled catalogue knows.
   final String? highlightTarget;
 
   /// "Einrahmen" on the object card; the button is hidden without it.
@@ -47,6 +57,12 @@ class SkyMapScreen extends StatefulWidget {
   /// Latitude and longitude to use instead of the account's site (the tools without an
   /// account have their own).
   final (double, double)? site;
+
+  /// The objects the phone knows by itself; the bundled asset when null.
+  final Future<Catalog> Function()? objects;
+
+  /// More buttons for the app bar.
+  final List<Widget>? actions;
 
   /// The stars and figures; the bundled asset when null.
   final SkyCatalog? catalog;
@@ -70,6 +86,7 @@ class _Picked {
     this.jNow = false,
     this.detail,
     this.frame = true,
+    this.body,
   });
 
   final String name;
@@ -80,6 +97,9 @@ class _Picked {
 
   /// Whether "Einrahmen" makes sense (not for the mount's own position).
   final bool frame;
+
+  /// The moon or a planet: its position moves with the time the map shows.
+  final SkyBody? body;
 }
 
 class SkyMapScreenState extends State<SkyMapScreen> {
@@ -101,7 +121,7 @@ class SkyMapScreenState extends State<SkyMapScreen> {
   double _fovAtStart = 190;
   bool _grid = true;
 
-  /// Minutes from now, −720 … 720.
+  /// Minutes from now, −720 … 1440: this evening has to be within reach from the morning on.
   double _offset = 0;
   Timer? _tick;
 
@@ -120,6 +140,14 @@ class SkyMapScreenState extends State<SkyMapScreen> {
   List<SearchHit> _hits = const [];
 
   final _labels = LabelCache();
+
+  Catalog? _objects;
+
+  /// Worked out for the moment the list was last asked for.
+  List<TonightPick> _tonight = const [];
+
+  static const _earliest = -720.0;
+  static const _latest = 1440.0;
 
   DateTime get _now => (widget.clock ?? DateTime.now)();
 
@@ -171,8 +199,32 @@ class SkyMapScreenState extends State<SkyMapScreen> {
   /// else the one the mount believes in.
   Future<void> _loadSite() async {
     (double, double)? site = widget.site;
+    final client = widget.client;
+    if (client == null) {
+      try {
+        _objects = await _loadObjects();
+      } on Object {
+        // the stars and planets do without it; the search then knows only those
+      }
+      if (site != null) _tonight = _pickTonight(site).$1;
+    } else {
+      site = await _accountSite(client, site);
+    }
+    if (!mounted) return;
+    setState(() {
+      _site = site;
+      _siteLoading = false;
+    });
+    final highlight = widget.highlightTarget;
+    if (site != null && highlight != null && highlight.trim().isNotEmpty) await _highlight(highlight);
+  }
+
+  Future<Catalog> _loadObjects() async => _objects ??= await (widget.objects ?? Catalog.load)();
+
+  Future<(double, double)?> _accountSite(BortleClient client, (double, double)? given) async {
+    var site = given;
     try {
-      final night = await widget.client.recommendNight();
+      final night = await client.recommendNight();
       _targets = [
         for (final t in night.targets)
           if (t.raDeg != null && t.decDeg != null) t,
@@ -183,19 +235,13 @@ class SkyMapScreenState extends State<SkyMapScreen> {
     }
     if (site == null) {
       try {
-        final mount = RigState.fromJson(await widget.client.rigLive()).mount;
+        final mount = RigState.fromJson(await client.rigLive()).mount;
         if (mount.siteLat != null && mount.siteLon != null) site = (mount.siteLat!, mount.siteLon!);
       } on Object {
         // not the operator, or NINA away
       }
     }
-    if (!mounted) return;
-    setState(() {
-      _site = site;
-      _siteLoading = false;
-    });
-    final highlight = widget.highlightTarget;
-    if (site != null && highlight != null && highlight.trim().isNotEmpty) await _highlight(highlight);
+    return site;
   }
 
   Future<void> _highlight(String name) async {
@@ -208,6 +254,7 @@ class SkyMapScreenState extends State<SkyMapScreen> {
       }
     }
     await _goTo(name, name);
+    _toBestTime();
   }
 
   SkyFrame? get _frame => _site == null ? null : SkyFrame.at(_site!.$1, _site!.$2, time);
@@ -223,6 +270,111 @@ class SkyMapScreenState extends State<SkyMapScreen> {
     });
   }
 
+  // --- the moon, the planets, this evening ---------------------------------------
+
+  BodyPosition _bodyAt(SkyBody body) => bodyPosition(body, time, _site!.$1, _site!.$2);
+
+  /// What the card is about, a body at where it stands at the time shown.
+  _Picked? get _current {
+    final p = _picked, body = p?.body;
+    if (p == null || body == null || _site == null) return p;
+    final at = _bodyAt(body);
+    return _Picked(name: p.name, ra: at.ra, dec: at.dec, jNow: at.jNow, detail: p.detail, frame: false, body: body);
+  }
+
+  void _pickBody(SkyBody body, {bool centre = true}) {
+    if (_site == null) return;
+    final at = _bodyAt(body);
+    setState(() {
+      _stopFollowing();
+      _picked = _Picked(
+        name: body.label,
+        ra: at.ra,
+        dec: at.dec,
+        jNow: at.jNow,
+        detail: body.kind,
+        frame: false,
+        body: body,
+      );
+    });
+    if (centre) _centreOn(at.ra, at.dec, jNow: at.jNow);
+  }
+
+  void _pickObject(SkyObject o, {String? name}) {
+    setState(() {
+      _searchMarker = SkyMarker(name: name ?? o.name, ra: o.ra, dec: o.dec, kind: MarkerKind.search);
+      _picked = _Picked(name: name ?? o.name, ra: o.ra, dec: o.dec, detail: describeKnown(o));
+      _stopFollowing();
+    });
+    _centreOn(o.ra, o.dec);
+  }
+
+  (List<TonightPick>, Evening?) _pickTonight((double, double) site) {
+    final evening = Evening.from(_now, site.$1, site.$2);
+    if (evening == null) return (const [], null);
+    return (goodTonight(evening, _objects ?? const Catalog([])), evening);
+  }
+
+  /// Show the sky at [t], as near as the slider reaches.
+  void _showTime(DateTime t) {
+    final minutes = (t.difference(_now).inSeconds / 60).roundToDouble();
+    setState(() => _offset = minutes.abs() < 5 ? 0 : minutes.clamp(_earliest, _latest));
+  }
+
+  /// Somebody asked for one object, perhaps in the middle of the day: when it is down or
+  /// the sky is light, go to when it stands best this evening. Stays at now when that is no
+  /// better; the card then says it is below the horizon.
+  void _toBestTime() {
+    final picked = _current, frame = _frame, site = _site;
+    if (!mounted || picked == null || frame == null || site == null || _aiming) return;
+    final (_, alt) = frame.horizontal(picked.ra, picked.dec, jNow: picked.jNow);
+    if (alt >= 10 && altitude(sunPosition(time), site.$1, site.$2, time) < -8) return;
+    BestTime? best;
+    // what is left of this night, else the evening after it
+    final tomorrow = eveningOf(_now).add(const Duration(hours: 36));
+    for (final from in [_now, tomorrow]) {
+      final evening = Evening.from(from, site.$1, site.$2);
+      if (evening == null) continue;
+      best = picked.body != null ? evening.bestOfBody(picked.body!) : evening.bestOf(picked.ra, picked.dec);
+      if (best.alt >= 10) break;
+    }
+    if (best == null || best.alt < 5) return;
+    _showTime(best.time);
+    _recentre();
+  }
+
+  void _recentre() {
+    final p = _current;
+    if (p != null) _centreOn(p.ra, p.dec, jNow: p.jNow);
+  }
+
+  Future<void> _openTonight() async {
+    final site = _site;
+    if (site == null) return;
+    try {
+      await _loadObjects();
+    } on Object {
+      // the planets alone, then
+    }
+    if (!mounted) return;
+    final (picks, evening) = _pickTonight(site);
+    final chosen = await showModalBottomSheet<TonightPick>(
+      context: context,
+      showDragHandle: true,
+      isScrollControlled: true,
+      constraints: const BoxConstraints(maxWidth: 560),
+      builder: (_) => _TonightSheet(picks: picks, evening: evening),
+    );
+    if (chosen == null || !mounted) return;
+    if (_aiming) _setAiming(false);
+    _showTime(chosen.best.time);
+    if (chosen.body != null) {
+      _pickBody(chosen.body!);
+    } else {
+      _pickObject(chosen.object!, name: chosen.name);
+    }
+  }
+
   // --- search --------------------------------------------------------------------
 
   Future<void> _onSearch(String text) async {
@@ -233,21 +385,61 @@ class SkyMapScreenState extends State<SkyMapScreen> {
     }
     await Future<void>.delayed(const Duration(milliseconds: 250));
     if (seq != _searchSeq) return;
+    final client = widget.client;
     List<SearchHit> hits;
     try {
-      hits = await widget.client.search(text, limit: 6);
+      hits = client == null ? _localHits(text) : await client.search(text, limit: 6);
     } on Object {
       hits = const [];
     }
+    hits = [for (final b in SkyBody.search(text)) SearchHit(name: b.label, planName: b.label, type: b.kind), ...hits];
     if (mounted && seq == _searchSeq) setState(() => _hits = hits);
   }
+
+  /// The bundled catalogue's answer, the showpieces by their name in this language first.
+  List<SearchHit> _localHits(String text) {
+    final objects = _objects;
+    if (objects == null) return const [];
+    final hits = <String, SearchHit>{
+      for (final s in searchShowpieces(text))
+        if (objects.byId(s.id) case final o?)
+          s.id: SearchHit(name: s.label, planName: o.ids.first, type: describeKnown(o)),
+    };
+    for (final o in objects.search(text, limit: 6)) {
+      final id = o.ids.firstOrNull ?? o.name;
+      if (hits.values.any((h) => h.planName == id)) continue;
+      hits[id] = SearchHit(name: o.name, planName: id, type: describeKnown(o));
+    }
+    return hits.values.take(6).toList();
+  }
+
+  /// The object the phone itself knows under [name], and what to call it.
+  (SkyObject, String)? _localObject(String name) {
+    final objects = _objects;
+    if (objects == null) return null;
+    final hit = searchShowpieces(name).firstOrNull;
+    final o = (hit == null ? null : objects.byId(hit.id)) ?? objects.search(name, limit: 1).firstOrNull;
+    if (o == null) return null;
+    final known = showpieces.where((s) => o.ids.contains(s.id)).firstOrNull;
+    return (o, known?.label ?? o.name);
+  }
+
+  void _unknown(String label) =>
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(tr('„$label“ kennt Bortle nicht.', 'Bortle does not know "$label".'))));
 
   Future<void> _goTo(String planName, String label) async {
     FocusManager.instance.primaryFocus?.unfocus();
     setState(() => _hits = const []);
-    final messenger = ScaffoldMessenger.of(context);
+    final body = SkyBody.named(planName);
+    if (body != null) return _pickBody(body);
+    final client = widget.client;
+    if (client == null) {
+      final local = _localObject(planName);
+      return local == null ? _unknown(label) : _pickObject(local.$1, name: local.$2);
+    }
     try {
-      final hit = await widget.client.resolve(planName);
+      final hit = await client.resolve(planName);
       if (!mounted) return;
       final name = label == planName ? (hit.common != null ? '${hit.name} · ${hit.common}' : hit.name) : label;
       setState(() {
@@ -257,9 +449,7 @@ class SkyMapScreenState extends State<SkyMapScreen> {
       });
       _centreOn(hit.raDeg, hit.decDeg);
     } on Object {
-      messenger.showSnackBar(
-        SnackBar(content: Text(tr('„$label“ kennt Bortle nicht.', 'Bortle does not know "$label".'))),
-      );
+      if (mounted) _unknown(label);
     }
   }
 
@@ -345,10 +535,12 @@ class SkyMapScreenState extends State<SkyMapScreen> {
   void _stopFollowing() => _mountFollow = false;
 
   Future<void> _pollMount() async {
+    final client = widget.client;
+    if (client == null) return;
     String? note;
     SkyMarker? marker;
     try {
-      final mount = RigState.fromJson(await widget.client.rigLive()).mount;
+      final mount = RigState.fromJson(await client.rigLive()).mount;
       if (!mount.connected) {
         note = tr('Montierung nicht verbunden', 'Mount not connected');
       } else if (mount.raDeg == null || mount.decDeg == null) {
@@ -415,8 +607,9 @@ class SkyMapScreenState extends State<SkyMapScreen> {
           ra: m.ra,
           dec: m.dec,
           jNow: m.jNow,
-          frame: m.kind != MarkerKind.mount,
-          detail: m.kind == MarkerKind.mount ? 'JNow' : _typeName(target?.type),
+          frame: m.kind != MarkerKind.mount && m.body == null,
+          detail: m.detail ?? (m.kind == MarkerKind.mount ? 'JNow' : _typeName(target?.type)),
+          body: m.body,
         );
       }
     }
@@ -447,9 +640,29 @@ class SkyMapScreenState extends State<SkyMapScreen> {
 
   List<SkyMarker> get _markers => [
     for (final t in _targets) SkyMarker(name: t.name, ra: t.raDeg!, dec: t.decDeg!, kind: MarkerKind.target),
+    // the same object is not named twice when it was searched for
+    for (final p in _tonight)
+      if (p.object case final o? when p.name != _searchMarker?.name)
+        SkyMarker(name: p.name, ra: o.ra, dec: o.dec, kind: MarkerKind.target, detail: p.detail),
+    if (_site != null)
+      for (final b in SkyBody.values) _bodyMarker(b),
     ?_searchMarker,
     ?_mountMarker,
   ];
+
+  SkyMarker _bodyMarker(SkyBody body) {
+    final at = _bodyAt(body);
+    return SkyMarker(
+      name: body.label,
+      ra: at.ra,
+      dec: at.dec,
+      jNow: at.jNow,
+      kind: MarkerKind.body,
+      body: body,
+      detail: body.kind,
+      magnitude: at.magnitude,
+    );
+  }
 
   static String? _typeName(String? type) => type?.replaceAll('_', ' ');
 
@@ -459,7 +672,7 @@ class SkyMapScreenState extends State<SkyMapScreen> {
   Widget build(BuildContext context) {
     final tones = context.tones;
     return Scaffold(
-      appBar: AppBar(title: Text(tr('Sternkarte', 'Sky map'))),
+      appBar: AppBar(title: Text(tr('Sternkarte', 'Sky map')), actions: widget.actions),
       body: _body(context, tones),
     );
   }
@@ -522,8 +735,9 @@ class SkyMapScreenState extends State<SkyMapScreen> {
         ),
         // On a tablet or a phone on its side the sky keeps the width: the search and the
         // controls stay at a phone's width in the corners instead of spanning it.
-        Positioned(top: 8, left: 8, right: 8, child: _corner(Alignment.topLeft, _searchBox(tones))),
+        // under the search, whose results would otherwise hide behind it
         Positioned(top: 64, right: 8, child: _compass(tones)),
+        Positioned(top: 8, left: 8, right: 8, child: _corner(Alignment.topLeft, _searchBox(tones))),
         Positioned(
           left: 8,
           right: 8,
@@ -592,7 +806,7 @@ class SkyMapScreenState extends State<SkyMapScreen> {
   }
 
   Widget _controls(BuildContext context, SkyFrame frame, Tones tones) {
-    final picked = _picked;
+    final picked = _current;
     return Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -619,9 +833,9 @@ class SkyMapScreenState extends State<SkyMapScreen> {
                       child: Slider(
                         key: const Key('sky-time-slider'),
                         value: _offset,
-                        min: -720,
-                        max: 720,
-                        divisions: 96,
+                        min: _earliest,
+                        max: _latest,
+                        divisions: 144,
                         label: _offset == 0
                             ? tr('jetzt', 'now')
                             : '${_offset > 0 ? '+' : '−'}${decimal(_offset.abs() / 60, _offset % 60 == 0 ? 0 : 2)} h',
@@ -644,24 +858,32 @@ class SkyMapScreenState extends State<SkyMapScreen> {
                   child: Row(
                     spacing: 8,
                     children: [
+                      ActionChip(
+                        key: const Key('sky-tonight'),
+                        avatar: const Icon(Icons.auto_awesome_outlined, size: 18),
+                        label: Text(tr('Heute gut zu sehen', 'Good to see tonight')),
+                        onPressed: _openTonight,
+                      ),
                       FilterChip(
                         key: const Key('sky-aim'),
                         label: Text(tr('Handy-Ausrichtung', 'Point the phone')),
                         selected: _aiming,
                         onSelected: _setAiming,
                       ),
-                      FilterChip(
-                        key: const Key('sky-mount'),
-                        label: Text(tr('Montierung zeigen', 'Show mount')),
-                        selected: _mountShown,
-                        onSelected: _setMountShown,
-                      ),
-                      FilterChip(
-                        key: const Key('sky-mount-follow'),
-                        label: Text(tr('Montierung folgen', 'Follow mount')),
-                        selected: _mountFollow,
-                        onSelected: _setMountFollow,
-                      ),
+                      if (widget.client != null) ...[
+                        FilterChip(
+                          key: const Key('sky-mount'),
+                          label: Text(tr('Montierung zeigen', 'Show mount')),
+                          selected: _mountShown,
+                          onSelected: _setMountShown,
+                        ),
+                        FilterChip(
+                          key: const Key('sky-mount-follow'),
+                          label: Text(tr('Montierung folgen', 'Follow mount')),
+                          selected: _mountFollow,
+                          onSelected: _setMountFollow,
+                        ),
+                      ],
                       FilterChip(
                         key: const Key('sky-grid'),
                         label: Text(tr('Gitter', 'Grid')),
@@ -722,6 +944,90 @@ class SkyMapScreenState extends State<SkyMapScreen> {
               icon: const Icon(Icons.close),
               onPressed: () => setState(() => _picked = null),
             ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// The list behind "Heute gut zu sehen", by what it takes to see each.
+class _TonightSheet extends StatelessWidget {
+  const _TonightSheet({required this.picks, required this.evening});
+
+  final List<TonightPick> picks;
+  final Evening? evening;
+
+  String _where(BestTime b) {
+    final side = compassPoint(b.az, english: appEnglish);
+    final high = b.alt < 20
+        ? tr('tief', 'low')
+        : b.alt < 50
+        ? tr('halb hoch', 'half way up')
+        : tr('hoch', 'high up');
+    return b.alt > 75 ? tr('fast über dir', 'almost overhead') : '$high ${tr('im', 'in the')} $side';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final tones = context.tones;
+    final text = Theme.of(context).textTheme;
+    final e = evening;
+    return SafeArea(
+      child: ConstrainedBox(
+        constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * 0.75),
+        child: ListView(
+          key: const Key('sky-tonight-list'),
+          shrinkWrap: true,
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+          children: [
+            Text(tr('Heute gut zu sehen', 'Good to see tonight'), style: text.titleLarge),
+            const SizedBox(height: 4),
+            Text(
+              e == null
+                  ? tr('Heute wird es nicht dunkel genug.', 'It does not get dark enough tonight.')
+                  : tr(
+                      'Zwischen ${clock(e.times.first)} und ${clock(e.times.last)}, freie Sicht und klaren Himmel vorausgesetzt.',
+                      'Between ${clock(e.times.first)} and ${clock(e.times.last)}, given a free view and a clear sky.',
+                    ),
+              style: TextStyle(color: tones.muted),
+            ),
+            if (e != null && brightMoon(e))
+              Padding(
+                padding: const EdgeInsets.only(top: 4),
+                child: Text(
+                  tr(
+                    'Der helle Mond lässt Nebel und Galaxien verblassen.',
+                    'The bright moon pales nebulae and galaxies.',
+                  ),
+                  key: const Key('sky-bright-moon'),
+                  style: TextStyle(color: tones.warn),
+                ),
+              ),
+            for (final aid in Aid.values)
+              if (picks.any((p) => p.aid == aid)) ...[
+                Padding(
+                  padding: const EdgeInsets.only(top: 16, bottom: 4),
+                  child: Text(aid.label, style: text.titleMedium),
+                ),
+                for (final p in picks.where((p) => p.aid == aid))
+                  ListTile(
+                    key: Key('tonight-${p.name}'),
+                    contentPadding: EdgeInsets.zero,
+                    dense: true,
+                    title: Text(p.name, style: text.bodyLarge),
+                    subtitle: p.detail == null ? null : Text(p.detail!),
+                    trailing: Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      crossAxisAlignment: CrossAxisAlignment.end,
+                      children: [
+                        Text(tr('${clock(p.best.time)} Uhr', clock(p.best.time))),
+                        Text(_where(p.best), style: TextStyle(color: tones.muted)),
+                      ],
+                    ),
+                    onTap: () => Navigator.of(context).pop(p),
+                  ),
+              ],
           ],
         ),
       ),

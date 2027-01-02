@@ -8,6 +8,8 @@ import 'api/session_store.dart';
 import 'design.dart';
 import 'l10n.dart';
 import 'layout.dart';
+import 'links.dart';
+import 'nav/sky_and_framing.dart';
 import 'push.dart';
 import 'screens/gallery_screen.dart';
 import 'screens/hold_screen.dart';
@@ -17,6 +19,7 @@ import 'screens/plan_screen.dart';
 import 'screens/run_screen.dart';
 import 'screens/telescope_screen.dart';
 import 'screens/today_screen.dart';
+import 'tools/open_sky.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
@@ -38,17 +41,57 @@ class BortleApp extends StatefulWidget {
   State<BortleApp> createState() => _BortleAppState();
 }
 
-class _BortleAppState extends State<BortleApp> {
+class _BortleAppState extends State<BortleApp> with WidgetsBindingObserver {
   BortleClient? _client;
   Me? _me;
   bool _red = false;
   bool _loading = true;
   String? _lastServer;
 
+  final _navigator = GlobalKey<NavigatorState>();
+
+  /// The object a link asked for before the app was ready ('' for the map itself).
+  String? _link;
+
   @override
   void initState() {
     super.initState();
+    // before MaterialApp's own observer, which would look for a page of that name
+    WidgetsBinding.instance.addObserver(this);
+    _link = skyLinkObjectOf(WidgetsBinding.instance.platformDispatcher.defaultRouteName);
     _restore();
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  /// A link while the app runs (and, on an iPhone, the one that started it).
+  @override
+  Future<bool> didPushRouteInformation(RouteInformation routeInformation) async {
+    final uri = routeInformation.uri;
+    final object = skyLinkObjectOf('$uri');
+    if (object != null) {
+      _link = object;
+      if (!_loading) _openLink();
+    }
+    // a bortle: address that is none of ours to open is dropped, not looked up as a page
+    return object != null || uri.scheme == 'bortle';
+  }
+
+  void _openLink() {
+    final object = _link, nav = _navigator.currentState;
+    if (object == null || nav == null) return;
+    _link = null;
+    final client = _client;
+    final highlight = object.isEmpty ? null : object;
+    if (client != null) {
+      openSkyMap(nav.context, client, highlight: highlight);
+    } else {
+      nav.push(MaterialPageRoute<void>(builder: (_) => OpenSkyScreen(highlight: highlight)));
+    }
   }
 
   Future<void> _restore() async {
@@ -78,6 +121,9 @@ class _BortleAppState extends State<BortleApp> {
       _red = red;
       _lastServer = session?.serverUrl;
       _loading = false;
+    });
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _openLink();
     });
     if (client != null && client.token != null) unawaited(pushService.register(client));
     if (store is SecureSessionStore && session == null) {
@@ -122,6 +168,9 @@ class _BortleAppState extends State<BortleApp> {
     final client = _client;
     return MaterialApp(
       title: 'Bortle',
+      navigatorKey: _navigator,
+      // the address the app was started with is read above, it is not a page's name
+      onGenerateRoute: (_) => null,
       debugShowCheckedModeBanner: false,
       theme: bortleTheme(red: _red),
       locale: appLocale,

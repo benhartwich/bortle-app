@@ -162,6 +162,12 @@ double moonIllumination(DateTime t) {
 /// Whether the moon is waxing (the sun–moon longitude difference under 180°).
 bool moonWaxing(DateTime t) => _rev(moonPosition(t).ra - sunPosition(t).ra) < 180;
 
+/// The evening a night belongs to: before noon it is still last night.
+DateTime eveningOf(DateTime now) {
+  final local = now.toLocal();
+  return DateTime(local.year, local.month, local.hour < 12 ? local.day - 1 : local.day);
+}
+
 /// The night from one local noon to the next: when the sun and moon cross the heights
 /// that matter, and the hours of real darkness.
 class Night {

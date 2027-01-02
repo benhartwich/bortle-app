@@ -7,23 +7,42 @@ import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
 
+import '../astro.dart';
 import '../design.dart';
+import 'sky_bodies.dart';
 import 'sky_catalog.dart';
 import 'sky_math.dart';
 
-enum MarkerKind { target, search, mount }
+enum MarkerKind { target, search, mount, body }
 
-/// A labelled point on the map: tonight's targets, a search result, the mount.
+/// A labelled point on the map: tonight's targets, a search result, the mount, the moon
+/// and the planets.
 class SkyMarker {
-  const SkyMarker({required this.name, required this.ra, required this.dec, required this.kind, this.jNow = false});
+  const SkyMarker({
+    required this.name,
+    required this.ra,
+    required this.dec,
+    required this.kind,
+    this.jNow = false,
+    this.detail,
+    this.body,
+    this.magnitude = 0,
+  });
 
   final String name;
   final double ra;
   final double dec;
   final MarkerKind kind;
 
-  /// Of date rather than J2000 (the mount's own readout).
+  /// Of date rather than J2000 (the mount's own readout, the moon).
   final bool jNow;
+
+  /// What the card says under the name.
+  final String? detail;
+
+  /// For [MarkerKind.body]: which one, and how bright.
+  final SkyBody? body;
+  final double magnitude;
 }
 
 /// The colours of one look: the night sky, or the red light mode.
@@ -156,11 +175,23 @@ class SkyPainter extends CustomPainter {
     canvas.clipRect(Offset.zero & size);
     if (grid) _grid(canvas, view, size);
     _figures(canvas, view, bounds, size);
-    _stars(canvas, view, bounds);
+    final names = _stars(canvas, view, bounds);
     _ground(canvas, view, size);
     _cardinals(canvas, view, bounds);
-    _markers(canvas, view, bounds);
+    final taken = _markers(canvas, view, bounds);
+    for (final (p, name) in names) {
+      _label(canvas, labels.get(name, colours.label, 11), p + const Offset(6, -6), taken);
+    }
     canvas.restore();
+  }
+
+  /// Draws a label unless it would run into one already there; on a view of the whole sky
+  /// a pile of names says less than a few that can be read.
+  static void _label(Canvas canvas, TextPainter t, Offset at, List<Rect> taken, {bool always = false}) {
+    final box = at & t.size;
+    if (!always && taken.any((r) => r.overlaps(box))) return;
+    taken.add(box);
+    t.paint(canvas, at);
   }
 
   void _polyline(Canvas canvas, SkyView view, Iterable<(double, double)> azAlts, Paint paint, Size size) {
@@ -242,7 +273,8 @@ class SkyPainter extends CustomPainter {
     return Color.lerp(const Color(0xFFD6E2FF), const Color(0xFFFFD9A8), t)!;
   }
 
-  void _stars(Canvas canvas, SkyView view, Rect bounds) {
+  /// Draws the stars and returns the names worth writing, brightest first.
+  List<(Offset, String)> _stars(Canvas canvas, SkyView view, Rect bounds) {
     final m = frame.j2000.m;
     final v = catalog.vectors;
     final limit = magnitudeLimit(fov);
@@ -263,11 +295,12 @@ class SkyPainter extends CustomPainter {
       paint.color = _starColour(catalog.bv[i].toDouble());
       canvas.drawCircle(p, r, paint);
       final name = catalog.names[i];
-      if (name != null && (mag <= (fov > 90 ? 1.6 : (fov > 40 ? 2.6 : 3.5)) || fov < 25)) named.add((p, name));
+      if (name != null && (mag <= (fov > 90 ? 1.6 : (fov > 40 ? 2.6 : 3.5)) || fov < 25)) {
+        final up = m[6] * x + m[7] * y + m[8] * z;
+        if (up > 0) named.add((p, name));
+      }
     }
-    for (final (p, name) in named) {
-      labels.get(name, colours.label, 11).paint(canvas, p + const Offset(6, -6));
-    }
+    return named;
   }
 
   /// Everything below the horizon, darkened: stereographic maps the horizon to a circle
@@ -345,8 +378,19 @@ class SkyPainter extends CustomPainter {
     }
   }
 
-  void _markers(Canvas canvas, SkyView view, Rect bounds) {
-    for (final marker in markers) {
+  /// Draws the markers, the one picked and the moon and planets named first; returns where
+  /// their names stand.
+  List<Rect> _markers(Canvas canvas, SkyView view, Rect bounds) {
+    final taken = <Rect>[];
+    int rank(SkyMarker m) => m.name == selected
+        ? 0
+        : switch (m.kind) {
+            MarkerKind.mount || MarkerKind.search => 1,
+            MarkerKind.body => 2,
+            MarkerKind.target => 3,
+          };
+    final ranked = [for (var r = 0; r < 4; r++) ...markers.where((m) => rank(m) == r)];
+    for (final marker in ranked) {
       final (a, h) = frame.horizontal(marker.ra, marker.dec, jNow: marker.jNow);
       final p = view.projectAzAlt(a, h);
       if (p == null || !bounds.contains(p)) continue;
@@ -354,6 +398,7 @@ class SkyPainter extends CustomPainter {
         MarkerKind.target => colours.target,
         MarkerKind.search => colours.search,
         MarkerKind.mount => colours.mount,
+        MarkerKind.body => colours.red ? colours.star : _bodyColour(marker.body!),
       };
       final isSelected = marker.name == selected;
       final stroke = Paint()
@@ -374,10 +419,69 @@ class SkyPainter extends CustomPainter {
           canvas.drawRect(Rect.fromCenter(center: p, width: 18, height: 18), stroke);
           canvas.drawLine(p + const Offset(-14, 0), p + const Offset(14, 0), stroke);
           canvas.drawLine(p + const Offset(0, -14), p + const Offset(0, 14), stroke);
+        case MarkerKind.body:
+          final r = _body(canvas, view, marker, p, (a, h), colour);
+          if (isSelected) canvas.drawCircle(p, r + 5, stroke..strokeWidth = 1);
       }
       final t = labels.get(marker.name, colour, 12, weight: FontWeight.w600);
-      t.paint(canvas, p + const Offset(13, 2));
+      _label(canvas, t, p + const Offset(13, 2), taken, always: rank(marker) < 2);
     }
+    return taken;
+  }
+
+  static Color _bodyColour(SkyBody body) => switch (body) {
+    SkyBody.moon => const Color(0xFFF4F1E4),
+    SkyBody.mercury => const Color(0xFFCFC6B8),
+    SkyBody.venus => const Color(0xFFFFF7DC),
+    SkyBody.mars => const Color(0xFFFF9466),
+    SkyBody.jupiter => const Color(0xFFFFE6C2),
+    SkyBody.saturn => const Color(0xFFF2D79A),
+  };
+
+  /// A planet as a disc sized by its brightness, the moon with the part of it that is lit;
+  /// returns the radius drawn.
+  double _body(Canvas canvas, SkyView view, SkyMarker marker, Offset p, (double, double) at, Color colour) {
+    if (marker.body != SkyBody.moon) {
+      final r = (4.0 - marker.magnitude * 0.6).clamp(3.0, 7.0);
+      canvas.drawCircle(p, r + 2, Paint()..color = colour.withValues(alpha: 0.25));
+      canvas.drawCircle(p, r, Paint()..color = colour);
+      return r;
+    }
+    // never smaller than can be recognised; its real half a degree once zoomed in
+    final r = math.max(8.0, 0.26 / view.degreesPerPixel);
+    final sun = sunPosition(frame.time);
+    final (sunAz, sunAlt) = frame.horizontal(sun.ra, sun.dec, jNow: true);
+    final towards = _towards(view, at, (sunAz, sunAlt), p);
+    final lit = moonIllumination(frame.time);
+    canvas.save();
+    canvas.translate(p.dx, p.dy);
+    canvas.rotate(towards);
+    canvas.drawCircle(Offset.zero, r, Paint()..color = Color.lerp(colours.bottom, colour, 0.18)!);
+    // the lit half towards the sun (+x), and the terminator as half an ellipse: bulging into
+    // the dark side beyond half moon, cutting into the lit one before it
+    final width = r * (2 * lit - 1).abs();
+    final terminator = Rect.fromCenter(center: Offset.zero, width: 2 * width, height: 2 * r);
+    final path = Path()
+      ..moveTo(0, -r)
+      ..arcTo(Rect.fromCircle(center: Offset.zero, radius: r), -math.pi / 2, math.pi, false)
+      ..arcTo(terminator, math.pi / 2, lit >= 0.5 ? math.pi : -math.pi, false)
+      ..close();
+    canvas.drawPath(path, Paint()..color = colour);
+    canvas.restore();
+    return r;
+  }
+
+  /// The direction on the screen from [from] (drawn at [p]) towards [to], in radians: along
+  /// the great circle, a degree's step.
+  double _towards(SkyView view, (double, double) from, (double, double) to, Offset p) {
+    final a = unitVector(from.$1, from.$2, enu: true), b = unitVector(to.$1, to.$2, enu: true);
+    final dot = a.$1 * b.$1 + a.$2 * b.$2 + a.$3 * b.$3;
+    var x = b.$1 - dot * a.$1, y = b.$2 - dot * a.$2, z = b.$3 - dot * a.$3;
+    final n = math.sqrt(x * x + y * y + z * z);
+    if (n < 1e-6) return 0;
+    const step = 0.0175;
+    final q = view.project(a.$1 + x / n * step, a.$2 + y / n * step, a.$3 + z / n * step);
+    return q == null ? 0 : (q - p).direction;
   }
 
   @override

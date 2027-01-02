@@ -21,7 +21,7 @@ part 'rig_calls.dart';
 const defaultServerUrl = 'https://bortle.eu';
 
 /// As in pubspec.yaml (test/client_test.dart holds them together).
-const appVersion = '0.7.5';
+const appVersion = '0.8.0';
 
 /// The lowest /api/app/info `api` level this app can work with.
 const minApiLevel = 1;
